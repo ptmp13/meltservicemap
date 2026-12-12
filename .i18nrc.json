@@ -1,0 +1,7 @@
+{
+  "prefix": "meltservicemap",
+  "paths": {
+    "meltservicemap": "."
+  },
+  "translations": ["translations/ja-JP.json"]
+}

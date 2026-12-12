@@ -1,0 +1,14 @@
+{
+  "id": "meltservicemap",
+  "version": "1.0.5",
+  "kibanaVersion": "kibana",
+  "owner": {
+    "name": "Petr Degtiarev",
+    "githubTeam": ""
+  },
+  "description": "Custom Service Map for Observability with React Flow",
+  "server": true,
+  "ui": true,
+  "requiredPlugins": ["navigation"],
+  "optionalPlugins": []
+}
