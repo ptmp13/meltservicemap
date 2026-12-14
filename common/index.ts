@@ -1,5 +1,5 @@
 export const PLUGIN_ID = 'meltservicemap';
-export const PLUGIN_NAME = 'Service Map (Last Smile)';
+export const PLUGIN_NAME = 'Service Map (pl)';
 
 export const SERVICE_MAP_API_PATH = '/api/meltservicemap/service_map';
 export const SERVICES_API_PATH = '/api/meltservicemap/services';
