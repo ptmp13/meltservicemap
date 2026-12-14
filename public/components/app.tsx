@@ -40,7 +40,19 @@ import { ServiceDetailsFlyout } from './service_details_flyout';
 import { EdgeDetailsPopover } from './edge_details_popover';
 import { Toolbar } from './toolbar';
 import { ErrorBoundary } from './error_boundary';
-import { calculateLayout } from './layout';
+import { calculateLayout, LayoutDirection } from './layout';
+
+const LAYOUT_DIRECTION_STORAGE_KEY = 'meltservicemap.layoutDirection';
+
+const readStoredLayoutDirection = (): LayoutDirection => {
+  try {
+    return window.localStorage.getItem(LAYOUT_DIRECTION_STORAGE_KEY) === 'vertical'
+      ? 'vertical'
+      : 'horizontal';
+  } catch (e) {
+    return 'horizontal';
+  }
+};
 
 interface MeltservicemapAppDeps {
   basename: string;
@@ -79,6 +91,16 @@ const ServiceMapCanvas = ({
   const [timeRange, setTimeRange] = useState<string>('now-15m');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [refreshInterval, setRefreshInterval] = useState<number>(0);
+  const [layoutDirection, setLayoutDirection] = useState<LayoutDirection>(readStoredLayoutDirection);
+
+  const onChangeLayoutDirection = useCallback((direction: LayoutDirection) => {
+    setLayoutDirection(direction);
+    try {
+      window.localStorage.setItem(LAYOUT_DIRECTION_STORAGE_KEY, direction);
+    } catch (e) {
+      // ignore (storage unavailable)
+    }
+  }, []);
 
   const [selectedNodeData, setSelectedNodeData] = useState<ServiceMapNode | null>(null);
   const [selectedEdgeData, setSelectedEdgeData] = useState<ServiceMapEdge | null>(null);
@@ -132,18 +154,8 @@ const ServiceMapCanvas = ({
             return Array.from(merged).sort();
           });
 
-          const { nodes: layoutNodes, edges: layoutEdges } = calculateLayout(
-            res.nodes,
-            res.edges
-          );
-
-          setNodes(layoutNodes as Node[]);
-          setEdges(layoutEdges as Edge[]);
+          // Nodes and edges are laid out by the effect below (it also reacts to the direction)
           setLoading(false);
-
-          setTimeout(() => {
-            fitView({ padding: 0.2, duration: 600 });
-          }, 100);
 
           if (!isAutoRefresh) {
             notifications.toasts.addSuccess({
@@ -161,12 +173,29 @@ const ServiceMapCanvas = ({
           });
         });
     },
-    [http, notifications, selectedService, selectedEnvironment, timeRange, setNodes, setEdges, fitView]
+    [http, notifications, selectedService, selectedEnvironment, timeRange]
   );
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Lay out the map whenever new data arrives or the user switches horizontal <-> vertical
+  useEffect(() => {
+    if (!data) return;
+    const { nodes: layoutNodes, edges: layoutEdges } = calculateLayout(
+      data.nodes,
+      data.edges,
+      layoutDirection
+    );
+    setNodes(layoutNodes as Node[]);
+    setEdges(layoutEdges as Edge[]);
+
+    const timer = setTimeout(() => {
+      fitView({ padding: 0.2, duration: 600 });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [data, layoutDirection, setNodes, setEdges, fitView]);
 
   // Environment dropdown follows the selected service: load the environments of that service
   useEffect(() => {
@@ -312,6 +341,8 @@ const ServiceMapCanvas = ({
         refreshInterval={refreshInterval}
         onSelectRefreshInterval={setRefreshInterval}
         isSampleData={data?.isSampleData}
+        layoutDirection={layoutDirection}
+        onChangeLayoutDirection={onChangeLayoutDirection}
       />
 
       <div

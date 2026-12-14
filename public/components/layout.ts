@@ -1,10 +1,16 @@
-import { MarkerType } from '@xyflow/react';
+import { MarkerType, Position } from '@xyflow/react';
 import type { ServiceMapNode, ServiceMapEdge } from '../../common';
 import type { ReactFlowAppNode, ReactFlowAppEdge } from './types';
 
+export type LayoutDirection = 'horizontal' | 'vertical';
+
 // Compact 48px nodes with the name rendered below them.
-const COL_SPACING = 320;
-const ROW_SPACING = 110;
+// `layer` = distance between call levels, `cross` = distance between siblings of the same level.
+// Vertical siblings sit side by side, so they need more room for the (up to 140px wide) labels.
+const SPACING: Record<LayoutDirection, { layer: number; cross: number }> = {
+  horizontal: { layer: 320, cross: 110 },
+  vertical: { layer: 170, cross: 170 },
+};
 const ORIGIN_X = 100;
 const ORIGIN_Y = 100;
 const SWEEPS = 6;
@@ -22,8 +28,10 @@ const average = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.lengt
  */
 function computePositions(
   nodes: ServiceMapNode[],
-  edges: ServiceMapEdge[]
+  edges: ServiceMapEdge[],
+  direction: LayoutDirection
 ): Map<string, { x: number; y: number }> {
+  const { layer: LAYER_SPACING, cross: ROW_SPACING } = SPACING[direction];
   const ids = new Set(nodes.map((n) => n.id));
   const validEdges = edges.filter(
     (e) => ids.has(e.source) && ids.has(e.target) && e.source !== e.target
@@ -131,24 +139,29 @@ function computePositions(
   const minY = Math.min(...Array.from(y.values()), 0);
   const positions = new Map<string, { x: number; y: number }>();
   nodes.forEach((n) => {
-    positions.set(n.id, {
-      x: ORIGIN_X + (layer.get(n.id) ?? 0) * COL_SPACING,
-      y: ORIGIN_Y + (y.get(n.id) as number) - minY,
-    });
+    const along = ORIGIN_X + (layer.get(n.id) ?? 0) * LAYER_SPACING;
+    const across = ORIGIN_Y + (y.get(n.id) as number) - minY;
+    // Horizontal: layers are columns (left -> right). Vertical: layers are rows (top -> bottom).
+    positions.set(n.id, direction === 'horizontal' ? { x: along, y: across } : { x: across, y: along });
   });
   return positions;
 }
 
 export function calculateLayout(
   nodes: ServiceMapNode[],
-  edges: ServiceMapEdge[]
+  edges: ServiceMapEdge[],
+  direction: LayoutDirection = 'horizontal'
 ): { nodes: ReactFlowAppNode[]; edges: ReactFlowAppEdge[] } {
-  const positions = computePositions(nodes, edges);
+  const positions = computePositions(nodes, edges, direction);
+  const isHorizontal = direction === 'horizontal';
 
   const rfNodes: ReactFlowAppNode[] = nodes.map((node) => ({
     id: node.id,
     type: node.type === 'service' ? 'serviceNode' : 'databaseNode',
     position: positions.get(node.id) as { x: number; y: number },
+    // Edges leave on the far side of the node and enter on the near side
+    sourcePosition: isHorizontal ? Position.Right : Position.Bottom,
+    targetPosition: isHorizontal ? Position.Left : Position.Top,
     data: node,
   }));
 

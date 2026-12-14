@@ -17,7 +17,7 @@ const getHealthColor = (health: string) => {
 
 const handleStyle = { opacity: 0, width: 1, height: 1, minWidth: 1, minHeight: 1, border: 0 };
 
-export const ServiceNode = memo(({ data, selected }: NodeProps<any>) => {
+export const ServiceNode = memo(({ data, selected, sourcePosition, targetPosition }: NodeProps<any>) => {
   const nodeData = data as ServiceMapNode;
   const healthColor = getHealthColor(nodeData.health);
 
@@ -37,7 +37,7 @@ export const ServiceNode = memo(({ data, selected }: NodeProps<any>) => {
       }}
       title={tooltip}
     >
-      <Handle type="target" position={Position.Left} style={handleStyle} />
+      <Handle type="target" position={targetPosition ?? Position.Left} style={handleStyle} />
 
       <div
         style={{
@@ -75,7 +75,7 @@ export const ServiceNode = memo(({ data, selected }: NodeProps<any>) => {
         {nodeData.serviceName}
       </div>
 
-      <Handle type="source" position={Position.Right} style={handleStyle} />
+      <Handle type="source" position={sourcePosition ?? Position.Right} style={handleStyle} />
     </div>
   );
 });

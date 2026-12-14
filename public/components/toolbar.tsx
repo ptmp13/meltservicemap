@@ -5,9 +5,11 @@ import {
   EuiSuperSelect,
   EuiFieldSearch,
   EuiButtonIcon,
+  EuiButtonGroup,
   EuiBadge,
   EuiToolTip,
 } from '@elastic/eui';
+import type { LayoutDirection } from './layout';
 
 const toSuperOptions = (options: Array<{ value: string; text: string }>) =>
   options.map(({ value, text }) => ({ value, inputDisplay: text }));
@@ -27,7 +29,14 @@ interface ToolbarProps {
   refreshInterval: number;
   onSelectRefreshInterval: (interval: number) => void;
   isSampleData?: boolean;
+  layoutDirection: LayoutDirection;
+  onChangeLayoutDirection: (direction: LayoutDirection) => void;
 }
+
+const layoutOptions = [
+  { id: 'horizontal', label: 'Horizontal layout', iconType: 'sortRight' },
+  { id: 'vertical', label: 'Vertical layout', iconType: 'sortDown' },
+];
 
 export const Toolbar = ({
   services,
@@ -44,6 +53,8 @@ export const Toolbar = ({
   refreshInterval,
   onSelectRefreshInterval,
   isSampleData,
+  layoutDirection,
+  onChangeLayoutDirection,
 }: ToolbarProps) => {
   const serviceOptions = [
     { value: 'ALL', text: 'All Services' },
@@ -143,6 +154,19 @@ export const Toolbar = ({
               {isSampleData ? 'Sample Telemetry' : 'Live Data (APM)'}
             </EuiBadge>
           </EuiToolTip>
+        </EuiFlexItem>
+
+        {/* Horizontal / vertical map layout */}
+        <EuiFlexItem grow={false}>
+          <EuiButtonGroup
+            legend="Map layout direction"
+            buttonSize="compressed"
+            isIconOnly
+            options={layoutOptions}
+            idSelected={layoutDirection}
+            onChange={(id) => onChangeLayoutDirection(id as LayoutDirection)}
+            data-test-subj="meltservicemapLayoutDirection"
+          />
         </EuiFlexItem>
 
         {/* Auto refresh selector */}
