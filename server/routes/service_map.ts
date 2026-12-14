@@ -12,6 +12,7 @@ import {
   ServiceHealth,
   ServiceMetrics,
 } from '../../common';
+import { resolveServiceCalls, buildTargetLookup, callKey } from './service_resolution';
 
 // Defaults used when the Observability (APM) index settings of the current space don't define a value.
 // The names match the fields on the APM settings page (app/apm/settings/apm-indices).
@@ -358,7 +359,17 @@ export function registerServiceMapRoutes(router: IRouter, logger: Logger) {
           },
         };
 
-        const [destResult, summaryResult] = await Promise.all([
+        // Resolve "service A -> localhost:PORT" into "service A -> service B" using trace parent/child links
+        const timeOnlyFilters: any[] = [{ range: timeFilter }];
+        const resolvedCallsPromise = resolveServiceCalls({
+          esClient,
+          index: indices.transaction,
+          spanFilters: filters,
+          transactionFilters: timeOnlyFilters,
+          logger,
+        });
+
+        const [destResult, summaryResult, resolvedCalls] = await Promise.all([
           esClient.search(destQuery).catch((err: any) => {
             logger.warn(`Destination metrics search notice: ${err?.message}`);
             return null;
@@ -367,7 +378,9 @@ export function registerServiceMapRoutes(router: IRouter, logger: Logger) {
             logger.warn(`Summary metrics search notice: ${err?.message}`);
             return null;
           }),
+          resolvedCallsPromise,
         ]);
+        const targetLookup = buildTargetLookup(resolvedCalls);
 
         const destAggs: any = (destResult as any)?.aggregations || (destResult as any)?.body?.aggregations;
         const summaryAggs: any = (summaryResult as any)?.aggregations || (summaryResult as any)?.body?.aggregations;
@@ -466,6 +479,62 @@ export function registerServiceMapRoutes(router: IRouter, logger: Logger) {
             const destFailCount = dBucket.dest_fails?.fail_count?.value || dBucket.dest_fails?.doc_count || 0;
             const destErrorRate = reqCount > 0 ? +((destFailCount / reqCount) * 100).toFixed(1) : 0.0;
             const destNodeType = resolveNodeType(spanType, destResource);
+
+            // If the traces tell us which service(s) answered this address, draw edges to those
+            // services instead of an opaque `localhost:PORT` node.
+            const resolvedTargets = targetLookup.get(callKey(srcService, destResource)) || [];
+            if (resolvedTargets.length > 0) {
+              resolvedTargets.forEach(({ target, share }) => {
+                if (!nodesMap.has(target)) {
+                  serviceNamesSet.add(target);
+                  nodesMap.set(target, {
+                    id: target,
+                    label: target,
+                    type: 'service',
+                    serviceName: target,
+                    metrics: {
+                      throughput: 0,
+                      avgLatency: 0,
+                      errorRate: 0,
+                      requestCount: 0,
+                      errorCount: 0,
+                    },
+                    health: 'healthy',
+                  });
+                }
+                const edgeId = `${srcService}->${target}`;
+                const edgeReqCount = Math.round(reqCount * share);
+                const edgeFailCount = Math.round(destFailCount * share);
+                const existing = edges.find((e) => e.id === edgeId);
+                if (existing) {
+                  const totalReq = existing.requestCount + edgeReqCount;
+                  existing.avgLatency =
+                    totalReq > 0
+                      ? +(
+                          (existing.avgLatency * existing.requestCount + avgLatencyMs * edgeReqCount) /
+                          totalReq
+                        ).toFixed(1)
+                      : 0;
+                  existing.requestCount = totalReq;
+                  existing.errorCount += edgeFailCount;
+                  existing.errorRate =
+                    totalReq > 0 ? +((existing.errorCount / totalReq) * 100).toFixed(1) : 0;
+                } else {
+                  edges.push({
+                    id: edgeId,
+                    source: srcService,
+                    target,
+                    requestCount: edgeReqCount,
+                    avgLatency: avgLatencyMs,
+                    errorRate: destErrorRate,
+                    errorCount: edgeFailCount,
+                    type: spanType,
+                    subType: spanSubtype,
+                  });
+                }
+              });
+              return;
+            }
 
             if (!nodesMap.has(destResource)) {
               nodesMap.set(destResource, {
@@ -903,14 +972,45 @@ export function registerServiceMapRoutes(router: IRouter, logger: Logger) {
           },
         };
 
-        const [destRes, inboundRes, summaryRes, logsRes, errorsRes, failedTxRes] = await Promise.all([
+        // Calls made by this service (resolved to the services that answered them) and calls received by it
+        const outboundCallsPromise = resolveServiceCalls({
+          esClient,
+          index: indices.transaction,
+          spanFilters: [...filters, { term: { 'service.name': serviceName } }],
+          transactionFilters: [{ range: timeFilter }],
+          logger,
+        });
+        const allCallsPromise = resolveServiceCalls({
+          esClient,
+          index: indices.transaction,
+          spanFilters: [{ range: timeFilter }],
+          transactionFilters: [
+            { range: timeFilter },
+            { term: { 'service.name': serviceName } },
+          ],
+          logger,
+        });
+
+        const [
+          destRes,
+          inboundRes,
+          summaryRes,
+          logsRes,
+          errorsRes,
+          failedTxRes,
+          outboundCalls,
+          inboundCalls,
+        ] = await Promise.all([
           esClient.search(destQuery).catch(() => null),
           esClient.search(inboundQuery).catch(() => null),
           esClient.search(summaryQuery).catch(() => null),
           esClient.search(logQuery).catch(() => null),
           esClient.search(errorQuery).catch(() => null),
           esClient.search(failedTxQuery).catch(() => null),
+          outboundCallsPromise,
+          allCallsPromise,
         ]);
+        const outboundLookup = buildTargetLookup(outboundCalls);
 
         const destAggs: any = (destRes as any)?.aggregations || (destRes as any)?.body?.aggregations;
         const inboundAggs: any = (inboundRes as any)?.aggregations || (inboundRes as any)?.body?.aggregations;
@@ -1041,6 +1141,43 @@ export function registerServiceMapRoutes(router: IRouter, logger: Logger) {
           const destErrorRate = reqCount > 0 ? +((destFailCount / reqCount) * 100).toFixed(1) : 0.0;
           const destType = resolveNodeType(dBucket.span_type?.buckets?.[0]?.key, destResource);
 
+          const resolvedTargets = outboundLookup.get(callKey(serviceName, destResource)) || [];
+          if (resolvedTargets.length > 0) {
+            resolvedTargets.forEach(({ target, share }) => {
+              const existing = outboundConnections.find((c) => c.target === target);
+              const targetReq = Math.round(reqCount * share);
+              if (existing) {
+                const totalReq = existing.requestCount + targetReq;
+                existing.avgLatency =
+                  totalReq > 0
+                    ? +(
+                        (existing.avgLatency * existing.requestCount + avgLatencyMs * targetReq) /
+                        totalReq
+                      ).toFixed(1)
+                    : 0;
+                existing.errorRate =
+                  totalReq > 0
+                    ? +(
+                        (((existing.errorRate / 100) * existing.requestCount +
+                          (destErrorRate / 100) * targetReq) /
+                          totalReq) *
+                        100
+                      ).toFixed(1)
+                    : 0;
+                existing.requestCount = totalReq;
+              } else {
+                outboundConnections.push({
+                  target,
+                  type: 'service',
+                  requestCount: targetReq,
+                  avgLatency: avgLatencyMs,
+                  errorRate: destErrorRate,
+                });
+              }
+            });
+            return;
+          }
+
           outboundConnections.push({
             target: destResource,
             type: destType,
@@ -1066,6 +1203,23 @@ export function registerServiceMapRoutes(router: IRouter, logger: Logger) {
             avgLatency: avgLatencyMs,
             errorRate: callerErrRate,
           });
+        });
+
+        // Inbound callers resolved through trace parent/child links (callers address this service as
+        // `localhost:PORT`, so the name-based query above usually finds nothing)
+        inboundCalls.forEach((call) => {
+          if (call.target !== serviceName) return;
+          const existing = inboundConnections.find((c) => c.source === call.source);
+          if (existing) {
+            existing.requestCount += call.count;
+          } else {
+            inboundConnections.push({
+              source: call.source,
+              requestCount: call.count,
+              avgLatency: 0,
+              errorRate: 0,
+            });
+          }
         });
 
         // Process Summary Metrics
