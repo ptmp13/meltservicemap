@@ -15,6 +15,7 @@ export interface TimeseriesPoint {
 
 export interface ServiceOverviewTransactionGroup {
   name: string;
+  serviceName: string;
   transactionType: string;
   latency: number | null; // ms (selected aggregation)
   throughput: number; // tpm

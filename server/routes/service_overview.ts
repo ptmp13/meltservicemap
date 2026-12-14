@@ -237,6 +237,7 @@ export function registerServiceOverviewRoute(router: IRouter, logger: Logger) {
           const latency = count > 0 ? readLatencyMs(b.latency, latencyType) : null;
           return {
             name: b.key,
+            serviceName,
             transactionType: selectedType,
             latency,
             throughput: +(count / rangeMinutes).toFixed(2),

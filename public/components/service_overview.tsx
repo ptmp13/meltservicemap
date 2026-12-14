@@ -236,9 +236,9 @@ export const ServiceOverview = ({
   const [latencyType, setLatencyType] = useState<LatencyAggregationType>('avg');
   const [refreshKey, setRefreshKey] = useState<number>(0);
   const [search, setSearch] = useState<string>('');
-  const [sortField, setSortField] = useState<'name' | 'latency' | 'throughput' | 'errorRate'>(
-    'latency'
-  );
+  const [sortField, setSortField] = useState<
+    'name' | 'serviceName' | 'latency' | 'throughput' | 'errorRate'
+  >('latency');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [pageIndex, setPageIndex] = useState<number>(0);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -296,6 +296,7 @@ export const ServiceOverview = ({
     const dir = sortDirection === 'asc' ? 1 : -1;
     return [...filtered].sort((a, b) => {
       if (sortField === 'name') return a.name.localeCompare(b.name) * dir;
+      if (sortField === 'serviceName') return a.serviceName.localeCompare(b.serviceName) * dir;
       const av = (a[sortField] as number | null) ?? -1;
       const bv = (b[sortField] as number | null) ?? -1;
       return (av - bv) * dir;
@@ -340,7 +341,7 @@ export const ServiceOverview = ({
       name: 'Name',
       sortable: true,
       truncateText: true,
-      width: '32%',
+      width: '28%',
       render: (name: string, item) => (
         <EuiFlexGroup gutterSize="xs" alignItems="center" responsive={false}>
           {!!item.errorRate && item.errorRate > 0 && (
@@ -377,6 +378,22 @@ export const ServiceOverview = ({
             </EuiLink>
           </EuiFlexItem>
         </EuiFlexGroup>
+      ),
+    },
+    {
+      field: 'serviceName',
+      name: 'Service',
+      sortable: true,
+      truncateText: true,
+      width: '14%',
+      render: (service: string) => (
+        <EuiLink
+          href={http.basePath.prepend(`/app/apm/services/${encodeURIComponent(service)}/overview?${apmQuery}`)}
+          target="_blank"
+          title={service}
+        >
+          {service}
+        </EuiLink>
       ),
     },
     {
