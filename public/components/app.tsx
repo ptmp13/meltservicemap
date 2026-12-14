@@ -46,11 +46,11 @@ const LAYOUT_DIRECTION_STORAGE_KEY = 'meltservicemap.layoutDirection';
 
 const readStoredLayoutDirection = (): LayoutDirection => {
   try {
-    return window.localStorage.getItem(LAYOUT_DIRECTION_STORAGE_KEY) === 'vertical'
-      ? 'vertical'
-      : 'horizontal';
+    return window.localStorage.getItem(LAYOUT_DIRECTION_STORAGE_KEY) === 'horizontal'
+      ? 'horizontal'
+      : 'vertical';
   } catch (e) {
-    return 'horizontal';
+    return 'vertical';
   }
 };
 

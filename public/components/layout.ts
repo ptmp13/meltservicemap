@@ -150,7 +150,7 @@ function computePositions(
 export function calculateLayout(
   nodes: ServiceMapNode[],
   edges: ServiceMapEdge[],
-  direction: LayoutDirection = 'horizontal'
+  direction: LayoutDirection = 'vertical'
 ): { nodes: ReactFlowAppNode[]; edges: ReactFlowAppEdge[] } {
   const positions = computePositions(nodes, edges, direction);
   const isHorizontal = direction === 'horizontal';
